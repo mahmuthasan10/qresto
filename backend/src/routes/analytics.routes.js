@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const analyticsController = require('../controllers/analytics.controller');
-const { authenticate } = require('../middleware/authenticate');
+const { authenticate, requireRole } = require('../middleware/authenticate');
 
-// All routes require authentication
+// All routes require authentication and owner/manager role
 router.use(authenticate);
+router.use(requireRole('owner', 'manager'));
 
 // GET /api/v1/analytics/summary?period=7
 router.get('/summary', analyticsController.getSummary);

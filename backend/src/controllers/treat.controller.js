@@ -1,7 +1,7 @@
 const prisma = require('../config/database');
 const Joi = require('joi');
 const { logger } = require('../utils/logger');
-const { generateOrderNumber } = require('../utils/orderNumber');
+const { generateOrderNumber, createOrderWithRetry } = require('../utils/orderNumber');
 
 const createTreatSchema = Joi.object({
     fromTableId: Joi.number().integer().positive().required(),
@@ -45,6 +45,7 @@ const TreatController = {
 
             const treat = await prisma.treat.create({
                 data: {
+                    restaurantId: fromTable.restaurantId,
                     fromTableId: parseInt(fromTableId),
                     toTableId: parseInt(toTableId),
                     menuItemId: parseInt(menuItemId),
@@ -110,10 +111,10 @@ const TreatController = {
             // First get the treat to have details
             const currentTreat = await prisma.treat.findUnique({
                 where: { id: parseInt(id) },
-                include: { menuItem: true }
+                include: { menuItem: true, fromTable: true, toTable: true }
             });
 
-            if (!currentTreat) {
+            if (!currentTreat || currentTreat.fromTable.restaurantId !== req.restaurantId) {
                 return res.status(404).json({ error: 'İkram bulunamadı' });
             }
 
@@ -121,8 +122,6 @@ const TreatController = {
 
             // If Approved, update treat + create order atomically in a transaction
             if (status === 'APPROVED' && currentTreat.status !== 'APPROVED') {
-                const orderNumber = await generateOrderNumber(currentTreat.toTableId ? (await prisma.table.findUnique({ where: { id: currentTreat.toTableId }, select: { restaurantId: true } }))?.restaurantId : 0, 'TRT');
-
                 const activeSession = await prisma.session.findFirst({
                     where: {
                         tableId: currentTreat.toTableId,
@@ -139,30 +138,26 @@ const TreatController = {
                         include: { fromTable: true, toTable: true, menuItem: true }
                     });
 
-                    const order = await tx.order.create({
-                        data: {
-                            restaurantId: updatedTreat.toTable.restaurantId,
-                            tableId: updatedTreat.toTableId,
-                            sessionId: activeSession ? activeSession.id : null,
-                            tableNumber: String(updatedTreat.toTable.tableNumber),
-                            orderNumber,
-                            status: 'pending',
-                            totalAmount: 0,
-                            paymentMethod: 'cash',
-                            customerNotes: `İKRAM - Masa ${updatedTreat.fromTable.tableNumber} tarafindan ikram! ${updatedTreat.note ? `Not: ${updatedTreat.note}` : ''}`,
-                            orderItems: {
-                                create: [{
-                                    menuItemId: updatedTreat.menuItemId,
-                                    itemName: updatedTreat.menuItem.name,
-                                    quantity: 1,
-                                    unitPrice: 0,
-                                    subtotal: 0,
-                                    notes: updatedTreat.note || null
-                                }]
-                            }
-                        },
-                        include: { orderItems: true }
-                    });
+                    const order = await createOrderWithRetry(tx, {
+                        restaurantId: updatedTreat.toTable.restaurantId,
+                        tableId: updatedTreat.toTableId,
+                        sessionId: activeSession ? activeSession.id : null,
+                        tableNumber: String(updatedTreat.toTable.tableNumber),
+                        status: 'pending',
+                        totalAmount: 0,
+                        paymentMethod: 'cash',
+                        customerNotes: `İKRAM - Masa ${updatedTreat.fromTable.tableNumber} tarafından ikram! ${updatedTreat.note ? `Not: ${updatedTreat.note}` : ''}`,
+                        orderItems: {
+                            create: [{
+                                menuItemId: updatedTreat.menuItemId,
+                                itemName: updatedTreat.menuItem.name,
+                                quantity: 1,
+                                unitPrice: 0,
+                                subtotal: 0,
+                                notes: updatedTreat.note || null
+                            }]
+                        }
+                    }, 'TRT');
 
                     return [updatedTreat, order];
                 });
@@ -227,29 +222,25 @@ const TreatController = {
     // Get active tables suitable for treating
     async getActiveTables(req, res) {
         try {
-            const { qrCode } = req.params; // Using qrCode to identify restaurant scope? 
-            // Or better, pass current table ID to exclude self.
-            // Let's assume we get restaurantId from query or inferred from current session.
+            const { sessionToken } = req.query;
+            if (!sessionToken) {
+                return res.status(403).json({ error: 'Oturum token gerekli' });
+            }
 
-            // Getting restaurant via a known table's QR or session is safer.
-            // For now, let's assume we pass restaurantId in query or find via a param.
-            // Let's use a simple approach: if user is logged in menu (session), we know the restaurant.
-            // But this might be a public endpoint called by the customer frontend.
-            // Let's check how we get restaurant context.
-            // Usually via the QR code in the URL.
+            const session = await prisma.session.findUnique({
+                where: { sessionToken },
+                include: { table: true }
+            });
 
-            const restaurantId = parseInt(req.query.restaurantId);
-
-            if (!restaurantId || isNaN(restaurantId) || restaurantId <= 0) {
-                return res.status(400).json({ error: 'Geçerli bir Restaurant ID gerekli' });
+            if (!session || !session.isActive || session.expiresAt < new Date()) {
+                return res.status(403).json({ error: 'Geçersiz veya süresi dolmuş oturum' });
             }
 
             const activeTables = await prisma.table.findMany({
                 where: {
-                    restaurantId,
-                    isActive: true
-                    // In a real scenario, we check for sessions.
-                    // sessions: { some: { isActive: true } }
+                    restaurantId: session.restaurantId,
+                    isActive: true,
+                    id: { not: session.tableId }
                 },
                 select: {
                     id: true,

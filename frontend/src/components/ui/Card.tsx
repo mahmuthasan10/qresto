@@ -9,9 +9,9 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
     hoverable?: boolean;
 }
 
-interface CardHeaderProps extends HTMLAttributes<HTMLDivElement> { }
-interface CardBodyProps extends HTMLAttributes<HTMLDivElement> { }
-interface CardFooterProps extends HTMLAttributes<HTMLDivElement> { }
+type CardHeaderProps = HTMLAttributes<HTMLDivElement>;
+type CardBodyProps = HTMLAttributes<HTMLDivElement>;
+type CardFooterProps = HTMLAttributes<HTMLDivElement>;
 
 const Card = forwardRef<HTMLDivElement, CardProps>(
     ({ className = '', variant = 'product', hoverable = false, children, ...props }, ref) => {

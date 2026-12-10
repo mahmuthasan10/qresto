@@ -1,6 +1,7 @@
 const prisma = require('../config/database');
 const Joi = require('joi');
 const { v4: uuidv4 } = require('uuid');
+const { assertWithinPlan } = require('../services/planLimits');
 
 const tableSchema = Joi.object({
     tableNumber: Joi.alternatives().try(
@@ -42,6 +43,9 @@ exports.create = async (req, res, next) => {
             error.isJoi = true;
             throw error;
         }
+
+        // Check plan limits
+        await assertWithinPlan(req.restaurant, 'tables');
 
         // Ensure tableNumber is a string
         value.tableNumber = String(value.tableNumber);

@@ -48,7 +48,12 @@ exports.start = async (req, res, next) => {
 
         const isDev = process.env.NODE_ENV === 'development';
 
-        if (latitude && longitude) {
+        if (!latitude || !longitude) {
+            if (!isDev) {
+                return res.status(400).json({ error: 'Konum gerekli' });
+            }
+            locationVerified = true;
+        } else {
             const locationCheck = verifyLocationDistance(
                 latitude, longitude,
                 table.restaurant.latitude, table.restaurant.longitude,
@@ -68,8 +73,6 @@ exports.start = async (req, res, next) => {
             if (isDev) {
                 locationVerified = true;
             }
-        } else if (isDev) {
-            locationVerified = true;
         }
 
         // Close any existing active sessions for this table

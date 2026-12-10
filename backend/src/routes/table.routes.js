@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const tableController = require('../controllers/table.controller');
-const { authenticate } = require('../middleware/authenticate');
+const { authenticate, requireRole } = require('../middleware/authenticate');
 
 router.use(authenticate);
+router.use(requireRole('owner', 'manager'));
 
 // GET /api/v1/tables
 router.get('/', tableController.getAll);

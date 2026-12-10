@@ -132,7 +132,8 @@ export function MenuContent({
                                                     <Card
                                                         key={item.id}
                                                         hoverable
-                                                        className={`overflow-hidden transition-all ${isTreatMode ? 'ring-2 ring-purple-400 bg-purple-50/50' : ''}`}
+                                                        style={{ borderColor: 'var(--secondary, #1f2937)' }}
+                                                        className={`overflow-hidden transition-all border ${isTreatMode ? 'ring-2 ring-purple-400 bg-purple-50/50' : ''}`}
                                                         onClick={() => onItemSelect(item)}
                                                     >
                                                         <CardBody className="p-0">
@@ -149,7 +150,10 @@ export function MenuContent({
                                                                                 </p>
                                                                             )}
                                                                             <div className="flex items-center gap-2 mt-2">
-                                                                                <span className={`font-bold ${isTreatMode ? 'text-purple-600' : 'text-orange-600'}`}>
+                                                                                <span
+                                                                                    className="font-bold"
+                                                                                    style={{ color: isTreatMode ? 'var(--accent, #ef4444)' : 'var(--primary, #f97316)' }}
+                                                                                >
                                                                                     ₺{item.price}
                                                                                 </span>
                                                                                 {item.preparationTime && (
@@ -191,11 +195,8 @@ export function MenuContent({
                                                                             e.stopPropagation();
                                                                             onQuickAdd(item);
                                                                         }}
-                                                                        className={`absolute bottom-2 right-2 w-8 h-8 text-white rounded-full flex items-center justify-center shadow-lg transition-colors ${
-                                                                            isTreatMode
-                                                                                ? 'bg-purple-600 hover:bg-purple-700'
-                                                                                : 'bg-orange-500 hover:bg-orange-600'
-                                                                        }`}
+                                                                        style={{ backgroundColor: isTreatMode ? 'var(--accent, #ef4444)' : 'var(--primary, #f97316)' }}
+                                                                        className="absolute bottom-2 right-2 w-8 h-8 text-white rounded-full flex items-center justify-center shadow-lg transition-colors hover:opacity-90"
                                                                     >
                                                                         {isTreatMode ? <Gift className="w-4 h-4" /> : <Plus className="w-5 h-5" />}
                                                                     </button>
@@ -260,12 +261,16 @@ export function MenuContent({
                 <div className="fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg p-4 z-50">
                     <button
                         onClick={onCartClick}
-                        className="w-full bg-orange-500 text-white py-4 rounded-xl flex items-center justify-between px-6 hover:bg-orange-600 transition-colors active:scale-[0.98]"
+                        style={{ backgroundColor: 'var(--primary, #f97316)' }}
+                        className="w-full text-white py-4 rounded-xl flex items-center justify-between px-6 hover:opacity-95 transition-all active:scale-[0.98]"
                     >
                         <div className="flex items-center gap-3">
                             <div className="relative">
                                 <ShoppingCart className="w-6 h-6" />
-                                <span className="absolute -top-2 -right-2 bg-white text-orange-500 text-xs font-bold w-5 h-5 rounded-full flex items-center justify-center">
+                                <span
+                                    className="absolute -top-2 -right-2 bg-white text-xs font-bold w-5 h-5 rounded-full flex items-center justify-center shadow-xs"
+                                    style={{ color: 'var(--primary, #f97316)' }}
+                                >
                                     {totalItems}
                                 </span>
                             </div>

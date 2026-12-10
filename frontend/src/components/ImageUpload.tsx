@@ -33,8 +33,8 @@ export default function ImageUpload({
         try {
             const result = await uploadImage(file, { folder: 'qresto/menu' });
             onChange(result.secure_url);
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Yükleme hatası');
         } finally {
             setIsUploading(false);
             if (fileInputRef.current) {

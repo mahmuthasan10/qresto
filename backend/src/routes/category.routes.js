@@ -1,9 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const categoryController = require('../controllers/category.controller');
-const { authenticate } = require('../middleware/authenticate');
+const { authenticate, requireRole } = require('../middleware/authenticate');
 
 router.use(authenticate);
+router.use(requireRole('owner', 'manager'));
 
 // GET /api/v1/categories
 router.get('/', categoryController.getAll);

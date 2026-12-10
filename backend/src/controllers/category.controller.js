@@ -6,6 +6,7 @@ const categorySchema = Joi.object({
     name: Joi.string().min(1).max(100).required(),
     nameEn: Joi.string().max(100).optional().allow(''),
     icon: Joi.string().max(50).optional().allow(''),
+    displayOrder: Joi.number().optional(),
     isActive: Joi.boolean().optional()
 });
 

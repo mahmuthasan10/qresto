@@ -17,24 +17,23 @@ const statusConfig: Record<KitchenOrderStatus, {
 }> = {
     pending: {
         nextStatus: 'confirmed',
-        buttonText: 'ONAYLA',
+        buttonText: 'Kabul',
         buttonColor: 'bg-blue-600 hover:bg-blue-700',
     },
     confirmed: {
-        nextStatus: 'preparing',
-        buttonText: 'HAZIRLANIYOR',
+        nextStatus: 'ready',
+        buttonText: 'Hazır',
         buttonColor: 'bg-orange-600 hover:bg-orange-700',
     },
     preparing: {
         nextStatus: 'ready',
-        buttonText: 'HAZIR',
-        buttonColor: 'bg-green-600 hover:bg-green-700',
+        buttonText: 'Hazır',
+        buttonColor: 'bg-orange-600 hover:bg-orange-700',
     },
     ready: {
-        // Mutfakta "SERVİS EDİLDİ" denince siparişi tamamlandı'ya çevir
         nextStatus: 'completed',
-        buttonText: 'SERVİS EDİLDİ',
-        buttonColor: 'bg-gray-600 hover:bg-gray-700',
+        buttonText: 'Teslim',
+        buttonColor: 'bg-green-600 hover:bg-green-700',
     },
     completed: {
         nextStatus: null,
@@ -88,10 +87,24 @@ export default function OrderCard({ order, isSelected, onSelect, onStatusUpdate 
             </div>
 
             {/* Table Info */}
-            <div className="px-4 py-2 bg-gray-100 flex items-center gap-2">
-                <User className="w-5 h-5 text-gray-600" />
-                <span className="font-semibold text-gray-800">Masa {order.tableNumber}</span>
+            <div className="px-4 py-2 bg-gray-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                    <User className="w-5 h-5 text-gray-600" />
+                    <span className="font-semibold text-gray-800">Masa {order.tableNumber}</span>
+                </div>
+                {order.customerNotes?.startsWith('İKRAM') && (
+                    <span className="bg-purple-600 text-white text-xs px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                        İkram
+                    </span>
+                )}
             </div>
+
+            {/* Customer Notes */}
+            {order.customerNotes && (
+                <div className="px-4 py-1.5 bg-yellow-50 text-xs text-yellow-800 border-b border-yellow-100">
+                    <span className="font-semibold">Not:</span> {order.customerNotes}
+                </div>
+            )}
 
             {/* Items */}
             <div className="p-4 space-y-3 max-h-64 overflow-y-auto">

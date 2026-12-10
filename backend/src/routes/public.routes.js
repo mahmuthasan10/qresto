@@ -20,4 +20,7 @@ router.post('/location/verify', publicController.verifyLocation);
 // GET /api/v1/public/demo/menu - Demo menü verisi (statik)
 router.get('/demo/menu', publicController.getDemoMenu);
 
+// GET /api/v1/public/pricing - Plan fiyatları ve destek bilgisi (kimliksiz)
+router.get('/pricing', publicController.getPricing);
+
 module.exports = router;

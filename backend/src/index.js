@@ -28,6 +28,8 @@ const sessionRoutes = require('./routes/session.routes');
 const publicRoutes = require('./routes/public.routes');
 const treatRoutes = require('./routes/treat.routes');
 const analyticsRoutes = require('./routes/analytics.routes');
+const staffRoutes = require('./routes/staff.routes');
+const platformRoutes = require('./routes/platform.routes');
 
 // Import middleware
 const errorHandler = require('./middleware/errorHandler');
@@ -197,6 +199,8 @@ app.get('/api/v1/health', async (_req, res) => {
 // API Routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/restaurant', restaurantRoutes);
+app.use('/api/v1/staff', staffRoutes);
+app.use('/api/v1/platform', platformRoutes);
 app.use('/api/v1/categories', categoryRoutes);
 app.use('/api/v1/menu-items', menuItemRoutes);
 app.use('/api/v1/tables', tableRoutes);
@@ -221,16 +225,35 @@ app.use(errorHandler);
 
 // ==================== SOCKET.IO ====================
 
-// Socket.io auth middleware: JWT (admin/mutfak) veya session token (müşteri) doğrulama
+// Socket.io auth middleware: JWT (admin/mutfak/staff) veya session token (müşteri) doğrulama
 io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
     const sessionToken = socket.handshake.auth?.sessionToken;
 
-    // Admin/mutfak bağlantısı: JWT doğrulama
+    // Admin/mutfak/staff bağlantısı: JWT doğrulama
     if (token) {
       const jwt = require('jsonwebtoken');
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      let decoded;
+      try {
+        decoded = jwt.verify(token, process.env.JWT_SECRET);
+      } catch {
+        return next(new Error('Geçersiz token'));
+      }
+
+      if (decoded.type === 'platform') {
+        return next(new Error('Platform token restoran odasına bağlanamaz'));
+      }
+
+      if (decoded.type === 'staff') {
+        const staff = await prisma.staff.findUnique({
+          where: { id: decoded.staffId }
+        });
+        if (!staff || !staff.isActive) {
+          return next(new Error('Personel hesabı devre dışı'));
+        }
+      }
+
       const restaurant = await prisma.restaurant.findUnique({
         where: { id: decoded.restaurantId },
         select: { id: true, isActive: true }

@@ -2,10 +2,31 @@ const prisma = require('../config/database');
 const Joi = require('joi');
 
 // Validation schemas
+const timeSlotSchema = Joi.object({
+    open: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).required(),
+    close: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).required()
+}).custom((value, helpers) => {
+    if (value.open >= value.close) {
+        return helpers.message('Açılış saati kapanış saatinden önce olmalıdır');
+    }
+    return value;
+});
+
+const openingHoursSchema = Joi.object({
+    mon: Joi.array().items(timeSlotSchema).max(2).default([]),
+    tue: Joi.array().items(timeSlotSchema).max(2).default([]),
+    wed: Joi.array().items(timeSlotSchema).max(2).default([]),
+    thu: Joi.array().items(timeSlotSchema).max(2).default([]),
+    fri: Joi.array().items(timeSlotSchema).max(2).default([]),
+    sat: Joi.array().items(timeSlotSchema).max(2).default([]),
+    sun: Joi.array().items(timeSlotSchema).max(2).default([])
+});
+
 const updateProfileSchema = Joi.object({
     name: Joi.string().min(2).max(255).optional(),
     phone: Joi.string().max(20).optional().allow(''),
-    address: Joi.string().optional().allow('')
+    address: Joi.string().optional().allow(''),
+    openingHours: openingHoursSchema.optional().allow(null)
 });
 
 const updateLocationSchema = Joi.object({
@@ -17,6 +38,7 @@ const updateLocationSchema = Joi.object({
 const updateSettingsSchema = Joi.object({
     sessionTimeout: Joi.number().min(5).max(120).optional(),
     locationRadius: Joi.number().min(10).max(500).optional(),
+    openingHours: openingHoursSchema.optional().allow(null),
     themeSettings: Joi.object({
         primaryColor: Joi.string().pattern(/^#([0-9A-F]{3}){1,2}$/i).optional(),
         secondaryColor: Joi.string().pattern(/^#([0-9A-F]{3}){1,2}$/i).optional(),
@@ -29,7 +51,11 @@ const updateSettingsSchema = Joi.object({
 
 exports.getProfile = async (req, res, next) => {
     try {
-        const { passwordHash, ...restaurant } = req.restaurant;
+        const fullRestaurant = await prisma.restaurant.findUnique({
+            where: { id: req.restaurantId },
+            include: { package: true }
+        });
+        const { passwordHash, ...restaurant } = fullRestaurant || req.restaurant;
         res.json({ restaurant });
     } catch (error) {
         next(error);
@@ -59,6 +85,8 @@ exports.updateProfile = async (req, res, next) => {
                 locationRadius: true,
                 sessionTimeout: true,
                 logoUrl: true,
+                openingHours: true,
+                themeSettings: true,
                 subscriptionPlan: true,
                 updatedAt: true
             }
@@ -227,3 +255,93 @@ exports.getDailyStats = async (req, res, next) => {
         next(error);
     }
 };
+
+// POST /api/v1/restaurant/subscription
+exports.createSubscription = async (req, res, next) => {
+    try {
+        const schema = Joi.object({
+            packageId: Joi.number().integer().positive().required(),
+            billingCycle: Joi.string().valid('monthly', 'yearly').required(),
+            receiptUrl: Joi.string().uri().max(500).required()
+        });
+
+        const { error, value } = schema.validate(req.body);
+        if (error) {
+            return res.status(400).json({ error: error.details[0]?.message });
+        }
+
+        const pkg = await prisma.subscriptionPackage.findUnique({
+            where: { id: value.packageId }
+        });
+        if (!pkg || !pkg.isActive) {
+            return res.status(404).json({ error: 'Geçersiz veya pasif abonelik paketi' });
+        }
+
+        // Zaten bekleyen bir dekont varsa 409 dön
+        const pending = await prisma.restaurantSubscription.findFirst({
+            where: {
+                restaurantId: req.restaurantId,
+                status: 'pending'
+            }
+        });
+        if (pending) {
+            return res.status(409).json({ error: 'Zaten incelenen bir dekontunuz bulunmaktadır.' });
+        }
+
+        const amount = value.billingCycle === 'yearly' ? pkg.yearlyPrice : pkg.monthlyPrice;
+
+        const sub = await prisma.restaurantSubscription.create({
+            data: {
+                restaurantId: req.restaurantId,
+                packageId: pkg.id,
+                billingCycle: value.billingCycle,
+                amount,
+                receiptUrl: value.receiptUrl,
+                status: 'pending'
+            },
+            include: { package: true }
+        });
+
+        res.status(201).json({
+            message: 'Dekont başarıyla yüklendi, operatör onayına gönderildi',
+            subscription: {
+                ...sub,
+                amount: Number(sub.amount)
+            }
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /api/v1/restaurant/subscription
+exports.getSubscription = async (req, res, next) => {
+    try {
+        const current = await prisma.restaurantSubscription.findFirst({
+            where: { restaurantId: req.restaurantId },
+            orderBy: { createdAt: 'desc' },
+            include: { package: true }
+        });
+
+        const history = await prisma.restaurantSubscription.findMany({
+            where: { restaurantId: req.restaurantId },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+            include: { package: true }
+        });
+
+        res.json({
+            current: current ? {
+                ...current,
+                amount: Number(current.amount)
+            } : null,
+            history: history.map(h => ({
+                ...h,
+                amount: Number(h.amount)
+            }))
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+

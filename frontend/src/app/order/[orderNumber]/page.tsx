@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { publicApi } from '@/lib/api';
 import { socketService } from '@/lib/socket';
 import { Button, Card, CardBody } from '@/components/ui';
@@ -40,13 +40,13 @@ interface Order {
     restaurant: string;
 }
 
-const statusConfig: Record<string, { label: string; icon: any; color: string; bgColor: string }> = {
-    pending: { label: 'Bekliyor', icon: Clock, color: 'text-yellow-600', bgColor: 'bg-yellow-100' },
+const statusConfig: Record<string, { label: string; icon: React.ElementType; color: string; bgColor: string }> = {
+    pending: { label: 'Alındı', icon: Clock, color: 'text-yellow-600', bgColor: 'bg-yellow-100' },
     confirmed: { label: 'Onaylandı', icon: CheckCircle2, color: 'text-blue-600', bgColor: 'bg-blue-100' },
     preparing: { label: 'Hazırlanıyor', icon: ChefHat, color: 'text-orange-600', bgColor: 'bg-orange-100' },
     ready: { label: 'Hazır', icon: Bell, color: 'text-green-600', bgColor: 'bg-green-100' },
-    completed: { label: 'Tamamlandı', icon: Package, color: 'text-gray-600', bgColor: 'bg-gray-100' },
-    cancelled: { label: 'İptal Edildi', icon: XCircle, color: 'text-red-600', bgColor: 'bg-red-100' },
+    completed: { label: 'Teslim edildi', icon: Package, color: 'text-gray-600', bgColor: 'bg-gray-100' },
+    cancelled: { label: 'İptal', icon: XCircle, color: 'text-red-600', bgColor: 'bg-red-100' },
 };
 
 const statusOrder = ['pending', 'confirmed', 'preparing', 'ready', 'completed'];
@@ -54,7 +54,9 @@ const statusOrder = ['pending', 'confirmed', 'preparing', 'ready', 'completed'];
 export default function OrderTrackingPage() {
     const params = useParams();
     const router = useRouter();
+    const searchParams = useSearchParams();
     const orderNumber = params.orderNumber as string;
+    const tokenFromUrl = searchParams.get('token') || searchParams.get('sessionToken');
 
     const [order, setOrder] = useState<Order | null>(null);
     const [loading, setLoading] = useState(true);
@@ -62,10 +64,29 @@ export default function OrderTrackingPage() {
     const [socketConnected, setSocketConnected] = useState(false);
     const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+    const getSessionToken = () => {
+        if (tokenFromUrl) return tokenFromUrl;
+        if (typeof window !== 'undefined') {
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('session:')) {
+                    try {
+                        const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+                        if (parsed.sessionToken) return parsed.sessionToken;
+                    } catch {}
+                }
+            }
+        }
+        return '';
+    };
+
     const fetchOrder = async (showLoader = true) => {
         try {
             if (showLoader) setLoading(true);
-            const response = await publicApi.get(`/public/orders/${orderNumber}`);
+            const sessionToken = getSessionToken();
+            const response = await publicApi.get(`/public/orders/${orderNumber}`, {
+                params: sessionToken ? { sessionToken } : undefined,
+            });
             const fetched: Order = response.data.order;
             setOrder(fetched);
             // Tamamlandı veya iptal edildiyse polling'i durdur

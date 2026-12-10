@@ -4,11 +4,22 @@ import { io, Socket } from 'socket.io-client';
 import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
 import { useAuthStore } from '@/stores/authStore';
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3001';
+const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://127.0.0.1:3001';
 
 let socket: Socket | null = null;
 
 export type ConnectionStatus = 'connected' | 'connecting' | 'disconnected' | 'error';
+
+export interface OrderStatusUpdatePayload {
+    orderId?: number;
+    orderNumber?: string;
+    status: string;
+    [key: string]: unknown;
+}
+
+export interface SocketEventPayload {
+    [key: string]: unknown;
+}
 
 interface SocketAuthOptions {
     token?: string;        // JWT token (admin/mutfak)
@@ -128,19 +139,19 @@ class SocketService {
         return 'disconnected';
     }
 
-    onNewOrder(callback: (data: any) => void): void {
+    onNewOrder(callback: (data: SocketEventPayload) => void): void {
         socket?.on('new_order', callback);
     }
 
-    onOrderStatusUpdated(callback: (data: any) => void): void {
+    onOrderStatusUpdated(callback: (data: OrderStatusUpdatePayload) => void): void {
         socket?.on('order_status_updated', callback);
     }
 
-    onMenuUpdated(callback: (data: any) => void): void {
+    onMenuUpdated(callback: (data: SocketEventPayload) => void): void {
         socket?.on('menu_updated', callback);
     }
 
-    onSessionExpired(callback: (data: any) => void): void {
+    onSessionExpired(callback: (data: SocketEventPayload) => void): void {
         socket?.on('session_expired', callback);
     }
 
@@ -170,7 +181,7 @@ export function useSocket(): Socket | null {
                 socketService.leaveRestaurant(restaurant.id);
             };
         }
-    }, [isAuthenticated, restaurant?.id]);
+    }, [isAuthenticated, restaurant?.id, accessToken]);
 
     // Subscribe to socket status changes and read current socket reference
     const subscribe = useCallback((callback: () => void) => {

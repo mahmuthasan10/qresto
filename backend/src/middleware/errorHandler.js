@@ -53,14 +53,25 @@ const errorHandler = (err, req, res, next) => {
         });
     }
 
+    // Plan limit errors
+    if (err.code === 'PLAN_LIMIT' || err.status === 402) {
+        return res.status(402).json({
+            error: err.message,
+            code: 'PLAN_LIMIT',
+            resource: err.resource,
+            limit: err.limit
+        });
+    }
+
     // Default error
-    const statusCode = err.statusCode || 500;
-    const message = process.env.NODE_ENV === 'production'
+    const statusCode = err.status || err.statusCode || 500;
+    const message = (process.env.NODE_ENV === 'production' && statusCode === 500)
         ? 'Bir hata oluştu'
         : err.message;
 
     res.status(statusCode).json({
         error: message,
+        ...(err.code && { code: err.code }),
         ...(process.env.NODE_ENV !== 'production' && { stack: err.stack })
     });
 };

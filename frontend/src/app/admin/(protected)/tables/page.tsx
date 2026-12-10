@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useTableStore } from '@/stores/tableStore';
+import { createRoot } from 'react-dom/client';
+import { useTableStore, Table } from '@/stores/tableStore';
 import { useAuthStore } from '@/stores/authStore';
 import { Button, Input, Card, CardBody, Badge, Modal } from '@/components/ui';
 import { QRCodeSVG } from 'qrcode.react';
@@ -39,7 +40,7 @@ export default function TablesPage() {
 
     // Table Modal
     const [showTableModal, setShowTableModal] = useState(false);
-    const [editingTable, setEditingTable] = useState<any>(null);
+    const [editingTable, setEditingTable] = useState<Table | null>(null);
     const [tableForm, setTableForm] = useState<TableFormData>({
         tableNumber: 1,
         tableName: '',
@@ -48,21 +49,21 @@ export default function TablesPage() {
 
     // QR Modal
     const [showQRModal, setShowQRModal] = useState(false);
-    const [selectedTable, setSelectedTable] = useState<any>(null);
+    const [selectedTable, setSelectedTable] = useState<Table | null>(null);
     const qrRef = useRef<HTMLDivElement>(null);
 
     // Delete Modal
     const [showDeleteModal, setShowDeleteModal] = useState(false);
-    const [deleteTarget, setDeleteTarget] = useState<any>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Table | null>(null);
 
     useEffect(() => {
         fetchTables();
     }, [fetchTables]);
 
-    const getMenuUrl = (qrCode: string) => {
+    const getMenuUrl = useCallback((qrCode: string) => {
         const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
         return `${baseUrl}/menu/${qrCode}`;
-    };
+    }, []);
 
     // Table handlers
     const openAddTable = () => {
@@ -78,7 +79,7 @@ export default function TablesPage() {
         setShowTableModal(true);
     };
 
-    const openEditTable = (table: any) => {
+    const openEditTable = (table: Table) => {
         setEditingTable(table);
         setTableForm({
             tableNumber: table.tableNumber,
@@ -106,12 +107,12 @@ export default function TablesPage() {
             toast.success(editingTable ? 'Masa güncellendi' : 'Masa eklendi');
             setShowTableModal(false);
         } else {
-            toast.error('İşlem başarısız');
+            toast.error(useTableStore.getState().error || 'İşlem başarısız');
         }
     };
 
     // QR handlers
-    const openQRModal = (table: any) => {
+    const openQRModal = (table: Table) => {
         setSelectedTable(table);
         setShowQRModal(true);
     };
@@ -186,7 +187,6 @@ export default function TablesPage() {
             document.body.appendChild(container);
 
             // Render QR code SVG using ReactDOM
-            const { createRoot } = require('react-dom/client');
             const root = createRoot(container);
             root.render(
                 <QRCodeSVG value={url} size={300} level="H" includeMargin />
@@ -312,7 +312,7 @@ export default function TablesPage() {
     }, [tables, restaurant, generateQRPng, getMenuUrl]);
 
     // Delete handlers
-    const confirmDelete = (table: any) => {
+    const confirmDelete = (table: Table) => {
         setDeleteTarget(table);
         setShowDeleteModal(true);
     };

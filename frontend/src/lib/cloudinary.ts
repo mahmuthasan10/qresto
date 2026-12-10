@@ -78,9 +78,9 @@ export async function uploadImage(
             format: result.format,
             bytes: result.bytes,
         };
-    } catch (error: any) {
+    } catch (error) {
         console.error('Cloudinary upload error:', error);
-        throw new Error(error.message || 'Resim yüklenirken hata oluştu');
+        throw new Error(error instanceof Error ? error.message : 'Resim yüklenirken hata oluştu');
     }
 }
 

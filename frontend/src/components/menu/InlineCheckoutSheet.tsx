@@ -22,7 +22,6 @@ export function InlineCheckoutSheet({ isOpen, lang, onClose }: InlineCheckoutShe
         tableNumber,
         restaurantName,
         updateQuantity,
-        removeItem,
         clearCart,
         getTotalAmount,
     } = useCartStore();
@@ -77,14 +76,14 @@ export function InlineCheckoutSheet({ isOpen, lang, onClose }: InlineCheckoutShe
             const { order } = response.data;
             clearCart();
             onClose();
-            router.push(`/order/${order.orderNumber}`);
+            router.push(`/order/${order.orderNumber}?token=${encodeURIComponent(sessionToken)}`);
         } catch (err: unknown) {
             const axiosErr = err as { response?: { data?: { error?: string } } };
             setError(axiosErr.response?.data?.error || tr('Sipariş gönderilemedi.', 'Order failed. Please try again.'));
         } finally {
             setSubmitting(false);
         }
-    }, [sessionToken, items, paymentMethod, orderNote, clearCart, onClose, router, lang]);
+    }, [sessionToken, items, paymentMethod, orderNote, clearCart, onClose, router, lang, tr]);
 
     if (!isOpen) return null;
 
@@ -246,12 +245,13 @@ export function InlineCheckoutSheet({ isOpen, lang, onClose }: InlineCheckoutShe
                 <div className="px-4 pb-6 pt-3 border-t bg-white">
                     <div className="flex items-center justify-between mb-3">
                         <span className="text-gray-600 font-medium">{tr('Toplam', 'Total')}</span>
-                        <span className="text-xl font-bold text-orange-600">₺{totalAmount.toFixed(2)}</span>
+                        <span className="text-xl font-bold" style={{ color: 'var(--primary, #f97316)' }}>₺{totalAmount.toFixed(2)}</span>
                     </div>
                     <button
                         onClick={handleSubmit}
                         disabled={submitting || items.length === 0}
-                        className="w-full bg-orange-500 hover:bg-orange-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white py-4 rounded-xl font-bold text-base transition-colors flex items-center justify-center gap-2"
+                        style={{ backgroundColor: submitting || items.length === 0 ? undefined : 'var(--primary, #f97316)' }}
+                        className="w-full bg-orange-500 hover:opacity-95 disabled:bg-gray-300 disabled:cursor-not-allowed text-white py-4 rounded-xl font-bold text-base transition-all flex items-center justify-center gap-2"
                     >
                         {submitting ? (
                             <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />

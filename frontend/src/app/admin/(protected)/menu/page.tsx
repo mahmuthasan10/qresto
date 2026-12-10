@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Image from 'next/image';
-import { useMenuStore } from '@/stores/menuStore';
+import { useMenuStore, Category, MenuItem } from '@/stores/menuStore';
 import { Button, Input, Card, CardBody, CardHeader, Badge, Modal, Textarea } from '@/components/ui';
 import {
     Plus,
@@ -60,7 +60,7 @@ export default function MenuPage() {
 
     // Category Modal
     const [showCategoryModal, setShowCategoryModal] = useState(false);
-    const [editingCategory, setEditingCategory] = useState<any>(null);
+    const [editingCategory, setEditingCategory] = useState<Category | null>(null);
     const [categoryForm, setCategoryForm] = useState<CategoryFormData>({
         name: '',
         nameEn: '',
@@ -69,7 +69,7 @@ export default function MenuPage() {
 
     // Menu Item Modal
     const [showItemModal, setShowItemModal] = useState(false);
-    const [editingItem, setEditingItem] = useState<any>(null);
+    const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
     const [itemForm, setItemForm] = useState<MenuItemFormData>({
         categoryId: 0,
         name: '',
@@ -123,7 +123,7 @@ export default function MenuPage() {
         setShowCategoryModal(true);
     };
 
-    const openEditCategory = (category: any) => {
+    const openEditCategory = (category: Category) => {
         setEditingCategory(category);
         setCategoryForm({
             name: category.name,
@@ -147,7 +147,7 @@ export default function MenuPage() {
             toast.success(editingCategory ? 'Kategori güncellendi' : 'Kategori eklendi');
             setShowCategoryModal(false);
         } else {
-            toast.error('İşlem başarısız');
+            toast.error(useMenuStore.getState().error || 'İşlem başarısız');
         }
     };
 
@@ -168,7 +168,7 @@ export default function MenuPage() {
         setShowItemModal(true);
     };
 
-    const openEditItem = (item: any) => {
+    const openEditItem = (item: MenuItem) => {
         setEditingItem(item);
         setItemForm({
             categoryId: item.categoryId,
@@ -202,7 +202,7 @@ export default function MenuPage() {
             toast.success(editingItem ? 'Ürün güncellendi' : 'Ürün eklendi');
             setShowItemModal(false);
         } else {
-            toast.error('İşlem başarısız');
+            toast.error(useMenuStore.getState().error || 'İşlem başarısız');
         }
     };
 

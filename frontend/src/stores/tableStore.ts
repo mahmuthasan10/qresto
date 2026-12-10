@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import api from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/handleApiError';
 
-interface Table {
+export interface Table {
     id: number;
     tableNumber: number;
     tableName?: string;

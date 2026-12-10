@@ -2,6 +2,7 @@ const prisma = require('../config/database');
 const Joi = require('joi');
 const CloudinaryService = require('../services/cloudinary.service');
 const { invalidateMenuCache } = require('../utils/cacheInvalidation');
+const { assertWithinPlan } = require('../services/planLimits');
 
 const menuItemSchema = Joi.object({
     categoryId: Joi.number().integer().optional().allow(null),
@@ -9,7 +10,7 @@ const menuItemSchema = Joi.object({
     nameEn: Joi.string().max(255).optional().allow(''),
     description: Joi.string().optional().allow(''),
     descriptionEn: Joi.string().optional().allow(''),
-    price: Joi.number().positive().required(),
+    price: Joi.number().positive().precision(2).required(),
     isAvailable: Joi.boolean().optional(),
     isFeatured: Joi.boolean().optional(),
     allergens: Joi.array().items(Joi.string()).optional(),
@@ -45,6 +46,9 @@ exports.create = async (req, res, next) => {
             error.isJoi = true;
             throw error;
         }
+
+        // Check plan limits
+        await assertWithinPlan(req.restaurant, 'menuItems');
 
         // Verify category belongs to restaurant
         if (value.categoryId) {

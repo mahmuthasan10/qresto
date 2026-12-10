@@ -3,7 +3,9 @@ import { persist } from 'zustand/middleware';
 import api from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/handleApiError';
 
-interface Restaurant {
+export type StaffRole = 'owner' | 'manager' | 'waiter' | 'kitchen';
+
+export interface Restaurant {
     id: number;
     name: string;
     slug: string;
@@ -16,16 +18,29 @@ interface Restaurant {
     sessionTimeout: number;
     logoUrl?: string;
     subscriptionPlan: string;
+    subscriptionExpiresAt?: string | null;
+    openingHours?: Record<string, unknown> | null;
+    role?: StaffRole;
     themeSettings?: {
         primaryColor?: string;
         secondaryColor?: string;
+        accentColor?: string;
         fontFamily?: string;
         borderRadius?: string;
     };
 }
 
+export interface StaffUser {
+    id: number;
+    name: string;
+    email: string;
+    role: StaffRole;
+}
+
 interface AuthState {
     restaurant: Restaurant | null;
+    staff: StaffUser | null;
+    role: StaffRole;
     accessToken: string | null;
     refreshToken: string | null;
     isAuthenticated: boolean;
@@ -53,6 +68,8 @@ export const useAuthStore = create<AuthState>()(
     persist(
         (set, get) => ({
             restaurant: null,
+            staff: null,
+            role: 'owner',
             accessToken: null,
             refreshToken: null,
             isAuthenticated: false,
@@ -63,13 +80,15 @@ export const useAuthStore = create<AuthState>()(
                 set({ isLoading: true, error: null });
                 try {
                     const response = await api.post('/auth/login', { email, password });
-                    const { restaurant, accessToken, refreshToken } = response.data;
+                    const { restaurant, staff, role = 'owner', accessToken, refreshToken } = response.data;
 
                     localStorage.setItem('accessToken', accessToken);
                     localStorage.setItem('refreshToken', refreshToken);
 
                     set({
                         restaurant,
+                        staff: staff || null,
+                        role: (role || 'owner') as StaffRole,
                         accessToken,
                         refreshToken,
                         isAuthenticated: true,
@@ -96,6 +115,8 @@ export const useAuthStore = create<AuthState>()(
 
                     set({
                         restaurant,
+                        staff: null,
+                        role: 'owner',
                         accessToken,
                         refreshToken,
                         isAuthenticated: true,
@@ -116,9 +137,12 @@ export const useAuthStore = create<AuthState>()(
                 localStorage.removeItem('refreshToken');
                 set({
                     restaurant: null,
+                    staff: null,
+                    role: 'owner',
                     accessToken: null,
                     refreshToken: null,
                     isAuthenticated: false,
+                    error: null,
                 });
             },
 
@@ -135,6 +159,8 @@ export const useAuthStore = create<AuthState>()(
             name: 'auth-storage',
             partialize: (state) => ({
                 restaurant: state.restaurant,
+                staff: state.staff,
+                role: state.role,
                 accessToken: state.accessToken,
                 refreshToken: state.refreshToken,
                 isAuthenticated: state.isAuthenticated,

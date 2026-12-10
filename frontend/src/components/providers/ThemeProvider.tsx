@@ -2,9 +2,10 @@
 
 import { useEffect } from 'react';
 
-interface ThemeSettings {
+export interface ThemeSettings {
     primaryColor?: string;
     secondaryColor?: string;
+    accentColor?: string;
     fontFamily?: string;
     borderRadius?: string;
 }
@@ -16,25 +17,21 @@ interface ThemeProviderProps {
 
 export default function ThemeProvider({ themeSettings, children }: ThemeProviderProps) {
     useEffect(() => {
-        if (themeSettings) {
-            const root = document.documentElement;
+        const root = document.documentElement;
 
-            if (themeSettings.primaryColor) {
-                root.style.setProperty('--primary', themeSettings.primaryColor);
-                // Calculate darker shade for hover if needed, or just use CSS color-mix in global css
-            }
+        const primary = themeSettings?.primaryColor || '#f97316';
+        const secondary = themeSettings?.secondaryColor || '#1f2937';
+        const accent = themeSettings?.accentColor || '#ef4444';
 
-            if (themeSettings.secondaryColor) {
-                root.style.setProperty('--secondary', themeSettings.secondaryColor);
-            }
+        root.style.setProperty('--primary', primary);
+        root.style.setProperty('--secondary', secondary);
+        root.style.setProperty('--accent', accent);
 
-            if (themeSettings.fontFamily) {
-                root.style.setProperty('--font-family', themeSettings.fontFamily);
-            }
-
-            if (themeSettings.borderRadius) {
-                root.style.setProperty('--radius', themeSettings.borderRadius);
-            }
+        if (themeSettings?.fontFamily) {
+            root.style.setProperty('--font-family', themeSettings.fontFamily);
+        }
+        if (themeSettings?.borderRadius) {
+            root.style.setProperty('--radius', themeSettings.borderRadius);
         }
     }, [themeSettings]);
 

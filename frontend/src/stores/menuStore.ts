@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import api from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/handleApiError';
 
-interface Category {
+export interface Category {
     id: number;
     name: string;
     nameEn?: string;
@@ -11,7 +11,7 @@ interface Category {
     isActive: boolean;
 }
 
-interface MenuItem {
+export interface MenuItem {
     id: number;
     categoryId: number;
     name: string;

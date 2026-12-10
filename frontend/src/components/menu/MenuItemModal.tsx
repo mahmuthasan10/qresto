@@ -117,7 +117,8 @@ export function MenuItemModal({
                         )}
 
                         <Button
-                            className={`w-full ${isTreatMode ? 'bg-purple-600 hover:bg-purple-700' : ''}`}
+                            className="w-full text-white"
+                            style={isTreatMode ? { backgroundColor: 'var(--accent, #ef4444)' } : { backgroundColor: 'var(--primary, #f97316)' }}
                             size="lg"
                             onClick={() => onConfirm(item, quantity, note)}
                             isLoading={sendingTreat}

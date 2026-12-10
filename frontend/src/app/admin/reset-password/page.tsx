@@ -72,8 +72,9 @@ function ResetPasswordForm() {
             toast.success('Şifreniz başarıyla değiştirildi!');
             // Redirect to login after 3 seconds
             setTimeout(() => router.push('/admin/login'), 3000);
-        } catch (err: any) {
-            const message = err.response?.data?.error || 'Bir hata oluştu. Lütfen tekrar deneyin.';
+        } catch (err: unknown) {
+            const axiosErr = err as { response?: { data?: { error?: string } } };
+            const message = axiosErr.response?.data?.error || 'Bir hata oluştu. Lütfen tekrar deneyin.';
             toast.error(message);
         } finally {
             setIsLoading(false);

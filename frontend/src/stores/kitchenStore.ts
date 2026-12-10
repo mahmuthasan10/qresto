@@ -18,6 +18,7 @@ export interface KitchenOrder {
     tableNumber: string;
     status: KitchenOrderStatus;
     orderItems: KitchenOrderItem[];
+    customerNotes?: string;
     createdAt: string;
     confirmedAt?: string;
     preparingAt?: string;
@@ -46,7 +47,7 @@ interface KitchenState {
 export const useKitchenStore = create<KitchenState>((set) => ({
     orders: [],
     selectedOrderId: null,
-    soundEnabled: true,
+    soundEnabled: false,
     isLoading: false,
     error: null,
     lastUpdated: null,

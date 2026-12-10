@@ -31,9 +31,11 @@ export interface Restaurant {
     longitude: string;
     locationRadius: number;
     sessionTimeout: number;
+    openingHours?: Record<string, Array<{ open: string; close: string }>> | null;
     themeSettings?: {
         primaryColor?: string;
         secondaryColor?: string;
+        accentColor?: string;
         fontFamily?: string;
         borderRadius?: string;
     };

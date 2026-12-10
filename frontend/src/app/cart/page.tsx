@@ -82,9 +82,10 @@ export default function CartPage() {
 
             const { order } = response.data;
             clearCart();
-            router.push(`/order/${order.orderNumber}`);
-        } catch (err: any) {
-            setError(err.response?.data?.error || 'Sipariş gönderilemedi. Lütfen tekrar deneyin.');
+            router.push(`/order/${order.orderNumber}?token=${encodeURIComponent(sessionToken)}`);
+        } catch (err: unknown) {
+            const axiosErr = err as { response?: { data?: { error?: string } } };
+            setError(axiosErr.response?.data?.error || 'Sipariş gönderilemedi. Lütfen tekrar deneyin.');
         } finally {
             setSubmitting(false);
         }

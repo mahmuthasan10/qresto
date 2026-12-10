@@ -1,44 +1,136 @@
 const prisma = require('../config/database');
 const { logger } = require('../utils/logger');
+const { getRestaurantPackage } = require('../services/planLimits');
 
 /**
- * Tarih aralığı hesapla (max 30 gün)
+ * Resolves analytics date range and clamps according to package analyticsScope
+ * daily: Only today (00:00 - 23:59), hourly trend (00-23)
+ * last_30_days: Up to 30 days back, daily trend
+ * all: Month picker or custom date range, day-by-day table
  */
-function getDateRange(period) {
-    const days = Math.max(1, Math.min(30, parseInt(period) || 7));
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - days);
-    startDate.setHours(0, 0, 0, 0);
-    return { startDate, days };
+async function resolveAnalyticsScopeAndRange(req) {
+    const pkg = await getRestaurantPackage(req.restaurant || req.restaurantId);
+    const scope = pkg.analyticsScope || 'daily';
+
+    const now = new Date();
+    let startDate = new Date();
+    let endDate = new Date();
+    let clamped = false;
+
+    if (scope === 'daily') {
+        startDate.setHours(0, 0, 0, 0);
+        endDate.setHours(23, 59, 59, 999);
+        if (req.query.from || req.query.period || req.query.month || req.query.to) {
+            clamped = true;
+        }
+        return { startDate, endDate, scope, clamped, isHourly: true };
+    }
+
+    if (scope === 'last_30_days') {
+        const maxStart = new Date();
+        maxStart.setDate(maxStart.getDate() - 30);
+        maxStart.setHours(0, 0, 0, 0);
+
+        if (req.query.from) {
+            const reqFrom = new Date(req.query.from);
+            if (!isNaN(reqFrom.getTime())) {
+                if (reqFrom < maxStart) {
+                    startDate = maxStart;
+                    clamped = true;
+                } else {
+                    startDate = reqFrom;
+                    startDate.setHours(0, 0, 0, 0);
+                }
+            } else {
+                startDate = maxStart;
+            }
+        } else if (req.query.period) {
+            const days = parseInt(req.query.period) || 30;
+            if (days > 30) {
+                clamped = true;
+                startDate = maxStart;
+            } else {
+                startDate.setDate(startDate.getDate() - Math.max(1, days));
+                startDate.setHours(0, 0, 0, 0);
+            }
+        } else {
+            startDate = maxStart;
+        }
+
+        if (req.query.to) {
+            const reqTo = new Date(req.query.to);
+            if (!isNaN(reqTo.getTime())) {
+                endDate = reqTo;
+                endDate.setHours(23, 59, 59, 999);
+            }
+        }
+
+        if (req.query.month) {
+            clamped = true;
+        }
+
+        return { startDate, endDate, scope, clamped, isHourly: false };
+    }
+
+    // scope === 'all'
+    if (req.query.month) {
+        const [year, month] = req.query.month.split('-').map(Number);
+        if (year && month) {
+            startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
+            endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+            return { startDate, endDate, scope, clamped: false, isHourly: false, monthView: true };
+        }
+    }
+
+    if (req.query.from) {
+        const reqFrom = new Date(req.query.from);
+        if (!isNaN(reqFrom.getTime())) {
+            startDate = reqFrom;
+            startDate.setHours(0, 0, 0, 0);
+        }
+    } else if (req.query.period) {
+        const days = parseInt(req.query.period) || 30;
+        startDate.setDate(startDate.getDate() - Math.max(1, days));
+        startDate.setHours(0, 0, 0, 0);
+    } else {
+        startDate.setDate(startDate.getDate() - 30);
+        startDate.setHours(0, 0, 0, 0);
+    }
+
+    if (req.query.to) {
+        const reqTo = new Date(req.query.to);
+        if (!isNaN(reqTo.getTime())) {
+            endDate = reqTo;
+            endDate.setHours(23, 59, 59, 999);
+        }
+    }
+
+    return { startDate, endDate, scope, clamped: false, isHourly: false };
 }
 
 /**
- * GET /api/v1/analytics/summary?period=7
- * Belirli dönem özeti: sipariş sayısı, gelir, ortalama sipariş, aktif masa
+ * GET /api/v1/analytics/summary
  */
 exports.getSummary = async (req, res, next) => {
     try {
-        const { startDate } = getDateRange(req.query.period);
+        const { startDate, endDate, scope, clamped } = await resolveAnalyticsScopeAndRange(req);
         const restaurantId = req.restaurantId;
 
         const [orderCount, revenue, activeTables, cancelledCount] = await Promise.all([
-            // Toplam sipariş sayısı (iptal dahil)
             prisma.order.count({
                 where: {
                     restaurantId,
-                    createdAt: { gte: startDate }
+                    createdAt: { gte: startDate, lte: endDate }
                 }
             }),
-            // Toplam gelir (iptal hariç)
             prisma.order.aggregate({
                 where: {
                     restaurantId,
-                    createdAt: { gte: startDate },
+                    createdAt: { gte: startDate, lte: endDate },
                     status: { not: 'cancelled' }
                 },
                 _sum: { totalAmount: true }
             }),
-            // Aktif masa sayısı (şu an)
             prisma.session.count({
                 where: {
                     restaurantId,
@@ -46,11 +138,10 @@ exports.getSummary = async (req, res, next) => {
                     expiresAt: { gt: new Date() }
                 }
             }),
-            // İptal edilen sipariş sayısı
             prisma.order.count({
                 where: {
                     restaurantId,
-                    createdAt: { gte: startDate },
+                    createdAt: { gte: startDate, lte: endDate },
                     status: 'cancelled'
                 }
             })
@@ -61,9 +152,11 @@ exports.getSummary = async (req, res, next) => {
         const averageOrderValue = validOrders > 0 ? totalRevenue / validOrders : 0;
 
         res.json({
+            clamped,
+            scope,
             summary: {
                 totalOrders: orderCount,
-                totalRevenue,
+                totalRevenue: Math.round(totalRevenue * 100) / 100,
                 averageOrderValue: Math.round(averageOrderValue * 100) / 100,
                 activeTables,
                 cancelledOrders: cancelledCount,
@@ -78,20 +171,17 @@ exports.getSummary = async (req, res, next) => {
 };
 
 /**
- * GET /api/v1/analytics/daily?period=7
- * Günlük sipariş ve gelir trendi
- * PostgreSQL-specific $queryRaw yerine Prisma findMany + JS gruplama
+ * GET /api/v1/analytics/daily
  */
 exports.getDailyTrend = async (req, res, next) => {
     try {
-        const { startDate, days } = getDateRange(req.query.period);
+        const { startDate, endDate, scope, clamped, isHourly } = await resolveAnalyticsScopeAndRange(req);
         const restaurantId = req.restaurantId;
 
-        // Tek sorguda dönem içindeki tüm siparişleri çek (sadece gereken alanlar)
         const orders = await prisma.order.findMany({
             where: {
                 restaurantId,
-                createdAt: { gte: startDate }
+                createdAt: { gte: startDate, lte: endDate }
             },
             select: {
                 createdAt: true,
@@ -100,12 +190,68 @@ exports.getDailyTrend = async (req, res, next) => {
             }
         });
 
-        // JavaScript tarafında gün bazlı grupla
+        if (isHourly) {
+            const hourly = Array.from({ length: 24 }, (_, hour) => ({
+                label: `${String(hour).padStart(2, '0')}:00`,
+                hour,
+                orders: 0,
+                revenue: 0
+            }));
+
+            for (const order of orders) {
+                const h = new Date(order.createdAt).getHours();
+                if (hourly[h]) {
+                    hourly[h].orders += 1;
+                    if (order.status !== 'cancelled') {
+                        hourly[h].revenue += Number(order.totalAmount);
+                    }
+                }
+            }
+
+            hourly.forEach(e => {
+                e.revenue = Math.round(e.revenue * 100) / 100;
+            });
+
+            return res.json({
+                clamped,
+                scope,
+                isHourly: true,
+                dailyTrend: hourly
+            });
+        }
+
+        // Daily or monthly grouping
+        const diffMs = endDate.getTime() - startDate.getTime();
+        const diffDays = Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+        const isMonthlyGrouping = diffDays > 32;
+
+        if (isMonthlyGrouping) {
+            const monthMap = {};
+            for (const order of orders) {
+                const ym = order.createdAt.toISOString().slice(0, 7);
+                if (!monthMap[ym]) monthMap[ym] = { label: ym, orders: 0, revenue: 0 };
+                monthMap[ym].orders += 1;
+                if (order.status !== 'cancelled') monthMap[ym].revenue += Number(order.totalAmount);
+            }
+            const results = Object.values(monthMap).map(e => ({
+                ...e,
+                revenue: Math.round(e.revenue * 100) / 100
+            }));
+            return res.json({
+                clamped,
+                scope,
+                isHourly: false,
+                isMonthly: true,
+                dailyTrend: results
+            });
+        }
+
+        // Day by day
         const orderMap = {};
         for (const order of orders) {
             const dateStr = order.createdAt.toISOString().split('T')[0];
             if (!orderMap[dateStr]) {
-                orderMap[dateStr] = { date: dateStr, orders: 0, revenue: 0 };
+                orderMap[dateStr] = { date: dateStr, label: dateStr, orders: 0, revenue: 0 };
             }
             orderMap[dateStr].orders += 1;
             if (order.status !== 'cancelled') {
@@ -113,40 +259,42 @@ exports.getDailyTrend = async (req, res, next) => {
             }
         }
 
-        // Boş günleri de dahil et
         const results = [];
-        for (let i = 0; i < days; i++) {
-            const date = new Date(startDate);
-            date.setDate(date.getDate() + i);
-            const dateStr = date.toISOString().split('T')[0];
-            const entry = orderMap[dateStr] || { date: dateStr, orders: 0, revenue: 0 };
-            // Geliri iki ondalığa yuvarla
+        for (let i = 0; i < diffDays; i++) {
+            const d = new Date(startDate);
+            d.setDate(d.getDate() + i);
+            const dateStr = d.toISOString().split('T')[0];
+            const entry = orderMap[dateStr] || { date: dateStr, label: dateStr, orders: 0, revenue: 0 };
             entry.revenue = Math.round(entry.revenue * 100) / 100;
             results.push(entry);
         }
 
-        res.json({ dailyTrend: results });
+        res.json({
+            clamped,
+            scope,
+            isHourly: false,
+            isMonthly: false,
+            dailyTrend: results
+        });
     } catch (error) {
         next(error);
     }
 };
 
 /**
- * GET /api/v1/analytics/top-items?period=7&limit=5
- * En çok satan ürünler
+ * GET /api/v1/analytics/top-items
  */
 exports.getTopItems = async (req, res, next) => {
     try {
-        const { startDate } = getDateRange(req.query.period);
-        const limit = Math.max(1, Math.min(20, parseInt(req.query.limit) || 5));
+        const { startDate, endDate, scope, clamped } = await resolveAnalyticsScopeAndRange(req);
+        const limit = Math.max(1, Math.min(20, parseInt(req.query.limit) || 10));
         const restaurantId = req.restaurantId;
 
-        // groupBy yerine findMany kullanıp JS tarafında gruplama (Prisma ilişkisel where kısıtlamasını aşmak için)
         const items = await prisma.orderItem.findMany({
             where: {
                 order: {
                     restaurantId,
-                    createdAt: { gte: startDate },
+                    createdAt: { gte: startDate, lte: endDate },
                     status: { not: 'cancelled' }
                 }
             },
@@ -157,7 +305,6 @@ exports.getTopItems = async (req, res, next) => {
             }
         });
 
-        // JavaScript tarafında gruplama
         const itemMap = {};
         for (const item of items) {
             if (!itemMap[item.itemName]) {
@@ -167,7 +314,6 @@ exports.getTopItems = async (req, res, next) => {
             itemMap[item.itemName].subtotal += Number(item.subtotal);
         }
 
-        // Array'e çevir, sırala ve limit uygula
         const topItems = Object.entries(itemMap)
             .map(([name, stats]) => ({
                 name,
@@ -181,26 +327,29 @@ exports.getTopItems = async (req, res, next) => {
                 ...item
             }));
 
-        res.json({ topItems });
+        res.json({
+            clamped,
+            scope,
+            topItems
+        });
     } catch (error) {
         next(error);
     }
 };
 
 /**
- * GET /api/v1/analytics/status-distribution?period=7
- * Sipariş durum dağılımı (pie chart için)
+ * GET /api/v1/analytics/status-distribution
  */
 exports.getStatusDistribution = async (req, res, next) => {
     try {
-        const { startDate } = getDateRange(req.query.period);
+        const { startDate, endDate, scope, clamped } = await resolveAnalyticsScopeAndRange(req);
         const restaurantId = req.restaurantId;
 
         const distribution = await prisma.order.groupBy({
             by: ['status'],
             where: {
                 restaurantId,
-                createdAt: { gte: startDate }
+                createdAt: { gte: startDate, lte: endDate }
             },
             _count: { id: true }
         });
@@ -224,6 +373,8 @@ exports.getStatusDistribution = async (req, res, next) => {
         };
 
         res.json({
+            clamped,
+            scope,
             statusDistribution: distribution.map(item => ({
                 status: item.status,
                 label: statusLabels[item.status] || item.status,

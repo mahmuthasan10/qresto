@@ -1,25 +1,44 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuthStore } from '@/stores/authStore';
+import { useRouter, usePathname } from 'next/navigation';
+import { useAuthStore, StaffRole } from '@/stores/authStore';
 
 interface AuthGuardProps {
     children: React.ReactNode;
 }
 
+const ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
+    owner: ['*'],
+    manager: ['/admin/dashboard', '/admin/menu', '/admin/tables', '/admin/orders', '/admin/kitchen', '/admin/treats', '/admin/analytics'],
+    waiter: ['/admin/orders', '/admin/treats'],
+    kitchen: ['/admin/kitchen', '/admin/orders'],
+};
+
 export default function AuthGuard({ children }: AuthGuardProps) {
     const router = useRouter();
-    const { isAuthenticated, accessToken } = useAuthStore();
+    const pathname = usePathname();
+    const { isAuthenticated, accessToken, role = 'owner' } = useAuthStore();
 
-    // Derive loading state directly — no useState/useEffect needed
     const isReady = isAuthenticated && !!accessToken;
 
     useEffect(() => {
         if (!isAuthenticated || !accessToken) {
             router.replace('/admin/login');
+            return;
         }
-    }, [isAuthenticated, accessToken, router]);
+
+        // Rol erişim kontrolü (URL üzerinden izinsiz giriş denemesi)
+        if (pathname && !pathname.includes('/admin/forbidden') && !pathname.includes('/admin/login')) {
+            const allowedPaths = ROLE_PERMISSIONS[role] || [];
+            if (!allowedPaths.includes('*')) {
+                const hasAccess = allowedPaths.some(p => pathname === p || pathname.startsWith(`${p}/`));
+                if (!hasAccess) {
+                    router.replace('/admin/forbidden');
+                }
+            }
+        }
+    }, [isAuthenticated, accessToken, role, pathname, router]);
 
     if (!isReady) {
         return (

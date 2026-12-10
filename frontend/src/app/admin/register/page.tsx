@@ -15,8 +15,8 @@ import Input from '@/components/ui/Input';
 const registerSchema = z.object({
     name: z.string().min(2, 'Restoran adı en az 2 karakter olmalı').max(255),
     email: z.string().email('Geçerli bir email adresi girin'),
-    password: z.string().min(6, 'Şifre en az 6 karakter olmalı'),
-    confirmPassword: z.string().min(6, 'Şifre tekrarı en az 6 karakter olmalı'),
+    password: z.string().min(8, 'Şifre en az 8 karakter olmalıdır').regex(/^(?=.*[a-zA-Z])(?=.*\d)/, 'Şifre en az bir harf ve bir rakam içermelidir'),
+    confirmPassword: z.string().min(8, 'Şifre tekrarı en az 8 karakter olmalıdır'),
     phone: z.string().max(20).optional().or(z.literal('')),
     address: z.string().optional().or(z.literal('')),
     latitude: z.number({ error: 'Enlem gerekli' }).min(-90).max(90),
@@ -88,7 +88,7 @@ export default function RegisterPage() {
 
         if (success) {
             toast.success('Kayıt başarılı! Yönlendiriliyorsunuz...');
-            router.push('/admin/dashboard');
+            router.push('/admin/onboarding');
         } else {
             const error = useAuthStore.getState().error;
             toast.error(error || 'Kayıt sırasında bir hata oluştu');

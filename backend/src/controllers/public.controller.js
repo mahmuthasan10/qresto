@@ -2,7 +2,7 @@ const prisma = require('../config/database');
 const Joi = require('joi');
 const { verifyLocationDistance } = require('../utils/geo');
 const { redisClient } = require('../config/redis');
-const { generateOrderNumber } = require('../utils/orderNumber');
+const { generateOrderNumber, createOrderWithRetry } = require('../utils/orderNumber');
 
 const orderItemSchema = Joi.object({
     menuItemId: Joi.number().integer().positive().required(),
@@ -50,7 +50,8 @@ exports.getMenuByQR = async (req, res, next) => {
                         longitude: true,
                         locationRadius: true,
                         sessionTimeout: true,
-                        themeSettings: true
+                        themeSettings: true,
+                        openingHours: true
                     }
                 }
             }
@@ -151,7 +152,7 @@ exports.createOrder = async (req, res, next) => {
             include: {
                 table: true,
                 restaurant: {
-                    select: { id: true, latitude: true, longitude: true, locationRadius: true }
+                    select: { id: true, latitude: true, longitude: true, locationRadius: true, isActive: true, subscriptionExpiresAt: true }
                 }
             }
         });
@@ -160,9 +161,16 @@ exports.createOrder = async (req, res, next) => {
             return res.status(403).json({ error: 'Geçersiz veya süresi dolmuş oturum' });
         }
 
-        // Verify location if provided (skip in development)
+        if (!session.restaurant || !session.restaurant.isActive || (session.restaurant.subscriptionExpiresAt && new Date(session.restaurant.subscriptionExpiresAt) < new Date())) {
+            return res.status(403).json({ error: 'Bu restoran şu anda hizmet vermiyor' });
+        }
+
+        // Verify location in production (skip in development)
         const isDev = process.env.NODE_ENV === 'development';
-        if (value.latitude && value.longitude && !isDev) {
+        if (!isDev) {
+            if (!value.latitude || !value.longitude) {
+                return res.status(403).json({ error: 'Sipariş vermek için konum gereklidir' });
+            }
             const locationCheck = verifyLocationDistance(
                 value.latitude, value.longitude,
                 session.restaurant.latitude, session.restaurant.longitude,
@@ -206,30 +214,21 @@ exports.createOrder = async (req, res, next) => {
 
         const totalAmount = orderItems.reduce((sum, item) => sum + item.subtotal, 0);
 
-        // Generate order number
-        const orderNumber = await generateOrderNumber(session.restaurant.id);
-
-        // Create order with items
-        const order = await prisma.order.create({
-            data: {
-                orderNumber,
-                restaurantId: session.restaurant.id,
-                tableId: session.table.id,
-                sessionId: session.id,
-                tableNumber: session.table.tableNumber,
-                totalAmount,
-                paymentMethod: value.paymentMethod,
-                customerNotes: value.customerNotes || null,
-                customerLatitude: value.latitude || null,
-                customerLongitude: value.longitude || null,
-                orderItems: {
-                    create: orderItems
-                }
-            },
-            include: {
-                orderItems: true
+        // Create order with items (handles retries on order number collision)
+        const order = await createOrderWithRetry(prisma, {
+            restaurantId: session.restaurant.id,
+            tableId: session.table.id,
+            sessionId: session.id,
+            tableNumber: session.table.tableNumber,
+            totalAmount,
+            paymentMethod: value.paymentMethod,
+            customerNotes: value.customerNotes || null,
+            customerLatitude: value.latitude || null,
+            customerLongitude: value.longitude || null,
+            orderItems: {
+                create: orderItems
             }
-        });
+        }, 'ORD');
 
         // Emit new order event (admin panel + mutfak ekranı ile uyumlu payload)
         const io = req.app.get('io');
@@ -284,15 +283,21 @@ exports.createOrder = async (req, res, next) => {
 
 exports.getOrderStatus = async (req, res, next) => {
     try {
+        const { sessionToken } = req.query;
+        if (!sessionToken) {
+            return res.status(404).json({ error: 'Sipariş bulunamadı' });
+        }
+
         const order = await prisma.order.findUnique({
             where: { orderNumber: req.params.orderNumber },
             include: {
                 orderItems: true,
-                restaurant: { select: { name: true } }
+                restaurant: { select: { name: true } },
+                session: { select: { sessionToken: true } }
             }
         });
 
-        if (!order) {
+        if (!order || !order.session || order.session.sessionToken !== sessionToken) {
             return res.status(404).json({ error: 'Sipariş bulunamadı' });
         }
 
@@ -303,6 +308,7 @@ exports.getOrderStatus = async (req, res, next) => {
                 tableNumber: order.tableNumber,
                 totalAmount: order.totalAmount,
                 paymentMethod: order.paymentMethod,
+                customerNotes: order.customerNotes,
                 createdAt: order.createdAt,
                 confirmedAt: order.confirmedAt,
                 preparingAt: order.preparingAt,
@@ -645,3 +651,46 @@ exports.getDemoMenu = async (req, res, next) => {
         next(error);
     }
 };
+
+// GET /api/v1/public/pricing
+exports.getPricing = async (req, res, next) => {
+    try {
+        const [setting, packages] = await Promise.all([
+            prisma.platformSetting.findFirst({ where: { id: 1 } }),
+            prisma.subscriptionPackage.findMany({
+                where: { isActive: true },
+                orderBy: { sortOrder: 'asc' },
+                select: {
+                    id: true,
+                    name: true,
+                    slug: true,
+                    monthlyPrice: true,
+                    yearlyPrice: true,
+                    maxTables: true,
+                    maxMenuItems: true,
+                    maxStaff: true,
+                    analyticsScope: true,
+                }
+            })
+        ]);
+
+        res.json({
+            packages: packages.map(p => ({
+                id: p.id,
+                name: p.name,
+                slug: p.slug,
+                monthlyPrice: Number(p.monthlyPrice),
+                yearlyPrice: Number(p.yearlyPrice),
+                maxTables: p.maxTables,
+                maxMenuItems: p.maxMenuItems,
+                maxStaff: p.maxStaff,
+                analyticsScope: p.analyticsScope,
+            })),
+            supportEmail: setting?.supportEmail || 'destek@qresto.app',
+            supportPhone: setting?.supportPhone || null
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+

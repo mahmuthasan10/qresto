@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const menuItemController = require('../controllers/menuItem.controller');
-const { authenticate } = require('../middleware/authenticate');
+const { authenticate, requireRole } = require('../middleware/authenticate');
 const multer = require('multer');
 
 // Configure multer for memory storage (Cloudinary upload prefers buffer)
@@ -14,6 +14,7 @@ const upload = multer({
 });
 
 router.use(authenticate);
+router.use(requireRole('owner', 'manager'));
 
 router.get('/', menuItemController.getAll);
 router.post('/', menuItemController.create);

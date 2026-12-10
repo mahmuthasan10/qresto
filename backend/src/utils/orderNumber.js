@@ -9,6 +9,12 @@ const prisma = require('../config/database');
  * @param {string} [prefix='ORD'] - Sipariş numarası ön eki (ORD, TRT vb.)
  * @returns {Promise<string>} Örn: "ORD-20260415-001" veya "TRT-20260415-012"
  */
+/**
+ * Atomik sipariş numarası üretici ve oluşturma yardımcı fonksiyonu.
+ * Redis INCR ile race condition olmaz. Redis erişilemezse DB count fallback.
+ * Unique ihlalinde (Prisma P2002) en fazla 3 kez yeniden dener.
+ */
+
 async function generateOrderNumber(restaurantId, prefix = 'ORD') {
     const today = new Date();
     const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
@@ -35,4 +41,29 @@ async function generateOrderNumber(restaurantId, prefix = 'ORD') {
     }
 }
 
-module.exports = { generateOrderNumber };
+async function createOrderWithRetry(prismaClientOrTx, orderData, prefix = 'ORD', maxRetries = 3) {
+    let attempt = 0;
+    while (attempt < maxRetries) {
+        attempt++;
+        const orderNumber = await generateOrderNumber(orderData.restaurantId, prefix);
+        try {
+            return await prismaClientOrTx.order.create({
+                data: {
+                    ...orderData,
+                    orderNumber
+                },
+                include: {
+                    orderItems: true
+                }
+            });
+        } catch (error) {
+            if (error.code === 'P2002' && attempt < maxRetries) {
+                continue;
+            }
+            throw error;
+        }
+    }
+}
+
+module.exports = { generateOrderNumber, createOrderWithRetry };
+

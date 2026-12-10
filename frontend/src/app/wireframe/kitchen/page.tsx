@@ -69,11 +69,12 @@ interface OrderCardProps {
     order: KitchenOrder;
     nextStatus: OrderStatus | 'completed';
     buttonLabel: string;
+    now: number;
     getRelativeTime: (date: Date) => string;
     onMove: (orderId: string, newStatus: OrderStatus | 'completed') => void;
 }
 
-function OrderCard({ order, nextStatus, buttonLabel, getRelativeTime, onMove }: OrderCardProps) {
+function OrderCard({ order, nextStatus, buttonLabel, now, getRelativeTime, onMove }: OrderCardProps) {
     return (
         <Card variant="order" className="mb-3">
             <CardBody className="p-4">
@@ -82,7 +83,7 @@ function OrderCard({ order, nextStatus, buttonLabel, getRelativeTime, onMove }: 
                     <span className="text-xl font-bold">{order.id.split('-')[1]}</span>
                     <div className="flex items-center gap-2 text-sm text-gray-500">
                         <Clock className="w-4 h-4" />
-                        <span className={`${(Date.now() - order.createdAt.getTime()) > 10 * 60000 ? 'text-red-500 font-bold' : ''
+                        <span className={`${(now - order.createdAt.getTime()) > 10 * 60000 ? 'text-red-500 font-bold' : ''
                             }`}>
                             {getRelativeTime(order.createdAt)}
                         </span>
@@ -138,11 +139,12 @@ interface ColumnProps {
     nextStatus: OrderStatus | 'completed';
     buttonLabel: string;
     orders: KitchenOrder[];
+    now: number;
     getRelativeTime: (date: Date) => string;
     onMove: (orderId: string, newStatus: OrderStatus | 'completed') => void;
 }
 
-function Column({ title, status, bgColor, borderColor, nextStatus, buttonLabel, orders, getRelativeTime, onMove }: ColumnProps) {
+function Column({ title, status, bgColor, borderColor, nextStatus, buttonLabel, orders, now, getRelativeTime, onMove }: ColumnProps) {
     const columnOrders = orders.filter(o => o.status === status);
 
     return (
@@ -158,6 +160,7 @@ function Column({ title, status, bgColor, borderColor, nextStatus, buttonLabel, 
                         order={order}
                         nextStatus={nextStatus}
                         buttonLabel={buttonLabel}
+                        now={now}
                         getRelativeTime={getRelativeTime}
                         onMove={onMove}
                     />
@@ -177,11 +180,11 @@ export default function KitchenWireframe() {
     const [orders, setOrders] = useState<KitchenOrder[]>(initialOrders);
     const [soundEnabled, setSoundEnabled] = useState(true);
     const [lastUpdate] = useState(new Date());
-    const [, setTick] = useState(0);
+    const [now, setNow] = useState(() => Date.now());
 
     // Update relative times every 30 seconds
     useEffect(() => {
-        const interval = setInterval(() => setTick(t => t + 1), 30000);
+        const interval = setInterval(() => setNow(Date.now()), 30000);
         return () => clearInterval(interval);
     }, []);
 
@@ -244,6 +247,7 @@ export default function KitchenWireframe() {
                     nextStatus="preparing"
                     buttonLabel="HAZIRLANIYOR"
                     orders={orders}
+                    now={now}
                     getRelativeTime={getRelativeTime}
                     onMove={moveOrder}
                 />
@@ -255,6 +259,7 @@ export default function KitchenWireframe() {
                     nextStatus="ready"
                     buttonLabel="HAZIR"
                     orders={orders}
+                    now={now}
                     getRelativeTime={getRelativeTime}
                     onMove={moveOrder}
                 />
@@ -266,6 +271,7 @@ export default function KitchenWireframe() {
                     nextStatus="completed"
                     buttonLabel="SERVIS EDILDI"
                     orders={orders}
+                    now={now}
                     getRelativeTime={getRelativeTime}
                     onMove={moveOrder}
                 />

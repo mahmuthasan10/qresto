@@ -10,7 +10,11 @@ const emailService = require('../services/email.service');
 const registerSchema = Joi.object({
     name: Joi.string().min(2).max(255).required(),
     email: Joi.string().email().required(),
-    password: Joi.string().min(6).max(100).required(),
+    password: Joi.string().min(8).max(100).pattern(/^(?=.*[a-zA-Z])(?=.*\d)/).required().messages({
+        'string.min': 'Şifre en az 8 karakter olmalıdır',
+        'string.pattern.base': 'Şifre en az bir harf ve bir rakam içermelidir',
+        'any.required': 'Şifre zorunludur'
+    }),
     phone: Joi.string().max(20).optional(),
     address: Joi.string().optional(),
     latitude: Joi.number().min(-90).max(90).required(),
@@ -23,15 +27,20 @@ const loginSchema = Joi.object({
 });
 
 // Generate tokens
-const generateTokens = (restaurantId) => {
+const generateTokens = (payload) => {
+    // If payload is number (legacy), convert to restaurant object
+    const tokenPayload = typeof payload === 'number'
+        ? { type: 'restaurant', restaurantId: payload, role: 'owner' }
+        : payload;
+
     const accessToken = jwt.sign(
-        { restaurantId },
+        tokenPayload,
         process.env.JWT_SECRET,
         { expiresIn: process.env.JWT_EXPIRES_IN || '1h' }
     );
 
     const refreshToken = jwt.sign(
-        { restaurantId, type: 'refresh' },
+        { ...tokenPayload, type: 'refresh' },
         process.env.JWT_REFRESH_SECRET,
         { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d' }
     );
@@ -60,12 +69,21 @@ exports.register = async (req, res, next) => {
 
         const { name, email, password, phone, address, latitude, longitude } = value;
 
-        // Check if email exists
+        // Check if email exists in restaurants
         const existingRestaurant = await prisma.restaurant.findUnique({
             where: { email }
         });
 
         if (existingRestaurant) {
+            return res.status(409).json({ error: 'Bu email zaten kayıtlı' });
+        }
+
+        // Check if email exists in staff
+        const existingStaff = await prisma.staff.findUnique({
+            where: { email }
+        });
+
+        if (existingStaff) {
             return res.status(409).json({ error: 'Bu email zaten kayıtlı' });
         }
 
@@ -79,6 +97,10 @@ exports.register = async (req, res, next) => {
         // Hash password
         const passwordHash = await bcrypt.hash(password, 12);
 
+        // 14 days trial expiration
+        const subscriptionExpiresAt = new Date();
+        subscriptionExpiresAt.setDate(subscriptionExpiresAt.getDate() + 14);
+
         // Create restaurant
         const restaurant = await prisma.restaurant.create({
             data: {
@@ -89,7 +111,9 @@ exports.register = async (req, res, next) => {
                 phone,
                 address,
                 latitude,
-                longitude
+                longitude,
+                subscriptionPlan: 'trial',
+                subscriptionExpiresAt
             },
             select: {
                 id: true,
@@ -103,19 +127,28 @@ exports.register = async (req, res, next) => {
                 locationRadius: true,
                 sessionTimeout: true,
                 subscriptionPlan: true,
+                subscriptionExpiresAt: true,
                 createdAt: true
             }
         });
 
         // Generate tokens
-        const { accessToken, refreshToken } = generateTokens(restaurant.id);
+        const { accessToken, refreshToken } = generateTokens({
+            type: 'restaurant',
+            restaurantId: restaurant.id,
+            role: 'owner'
+        });
 
         // Send welcome email (non-blocking)
         emailService.sendWelcome(email, name).catch(() => {});
 
         res.status(201).json({
             message: 'Kayıt başarılı',
-            restaurant,
+            role: 'owner',
+            restaurant: {
+                ...restaurant,
+                role: 'owner'
+            },
             accessToken,
             refreshToken
         });
@@ -135,34 +168,88 @@ exports.login = async (req, res, next) => {
 
         const { email, password } = value;
 
-        // Find restaurant
+        // 1. Check Restaurant email first
         const restaurant = await prisma.restaurant.findUnique({
             where: { email }
         });
 
-        if (!restaurant) {
+        if (restaurant) {
+            const isValidPassword = await bcrypt.compare(password, restaurant.passwordHash);
+            if (!isValidPassword) {
+                return res.status(401).json({ error: 'Email veya şifre hatalı' });
+            }
+
+            const isExpired = restaurant.subscriptionExpiresAt && new Date(restaurant.subscriptionExpiresAt) < new Date();
+            if (!restaurant.isActive || isExpired) {
+                return res.status(403).json({ error: 'Hesap askıda veya süresi dolmuş' });
+            }
+
+            const { accessToken, refreshToken } = generateTokens({
+                type: 'restaurant',
+                restaurantId: restaurant.id,
+                role: 'owner'
+            });
+
+            const { passwordHash: _, ...restaurantData } = restaurant;
+
+            return res.json({
+                message: 'Giriş başarılı',
+                role: 'owner',
+                restaurant: {
+                    ...restaurantData,
+                    role: 'owner'
+                },
+                accessToken,
+                refreshToken
+            });
+        }
+
+        // 2. Check Staff email
+        const staff = await prisma.staff.findUnique({
+            where: { email },
+            include: { restaurant: true }
+        });
+
+        if (!staff) {
             return res.status(401).json({ error: 'Email veya şifre hatalı' });
         }
 
-        if (!restaurant.isActive) {
-            return res.status(403).json({ error: 'Bu hesap devre dışı' });
-        }
-
-        // Check password
-        const isValidPassword = await bcrypt.compare(password, restaurant.passwordHash);
+        const isValidPassword = await bcrypt.compare(password, staff.passwordHash);
         if (!isValidPassword) {
             return res.status(401).json({ error: 'Email veya şifre hatalı' });
         }
 
-        // Generate tokens
-        const { accessToken, refreshToken } = generateTokens(restaurant.id);
+        if (!staff.isActive) {
+            return res.status(403).json({ error: 'Personel hesabı devre dışı' });
+        }
 
-        // Return restaurant without sensitive data
-        const { passwordHash, ...restaurantData } = restaurant;
+        const isRestoExpired = staff.restaurant.subscriptionExpiresAt && new Date(staff.restaurant.subscriptionExpiresAt) < new Date();
+        if (!staff.restaurant.isActive || isRestoExpired) {
+            return res.status(403).json({ error: 'İşletme hesabı askıda veya süresi dolmuş' });
+        }
 
-        res.json({
+        const { accessToken, refreshToken } = generateTokens({
+            type: 'staff',
+            restaurantId: staff.restaurantId,
+            staffId: staff.id,
+            role: staff.role
+        });
+
+        const { passwordHash: _ph, ...restaurantData } = staff.restaurant;
+
+        return res.json({
             message: 'Giriş başarılı',
-            restaurant: restaurantData,
+            role: staff.role,
+            staff: {
+                id: staff.id,
+                name: staff.name,
+                email: staff.email,
+                role: staff.role
+            },
+            restaurant: {
+                ...restaurantData,
+                role: staff.role
+            },
             accessToken,
             refreshToken
         });
@@ -195,8 +282,21 @@ exports.refreshToken = async (req, res, next) => {
             return res.status(401).json({ error: 'Geçersiz token' });
         }
 
-        // Generate new tokens
-        const tokens = generateTokens(restaurant.id);
+        // If staff, verify staff is active
+        if (decoded.staffId) {
+            const staff = await prisma.staff.findUnique({
+                where: { id: decoded.staffId }
+            });
+            if (!staff || !staff.isActive) {
+                return res.status(401).json({ error: 'Personel hesabı devre dışı' });
+            }
+        }
+
+        const tokenPayload = decoded.staffId
+            ? { type: 'staff', restaurantId: decoded.restaurantId, staffId: decoded.staffId, role: decoded.role }
+            : { type: 'restaurant', restaurantId: decoded.restaurantId, role: 'owner' };
+
+        const tokens = generateTokens(tokenPayload);
 
         res.json({
             accessToken: tokens.accessToken,

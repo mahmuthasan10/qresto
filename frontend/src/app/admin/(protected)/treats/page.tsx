@@ -51,13 +51,13 @@ export default function TreatsPage() {
         return () => clearInterval(interval);
     }, []);
 
-    const handleStatusUpdate = async (id: number, status: string) => {
+    const handleStatusUpdate = async (id: number, status: Treat['status']) => {
         if (!confirm('Bu işlemi onaylıyor musunuz?')) return;
 
         try {
             await api.patch(`/treats/${id}/status`, { status });
             // Optimistic update
-            setTreats(prev => prev.map(t => t.id === id ? { ...t, status: status as any } : t));
+            setTreats(prev => prev.map(t => t.id === id ? { ...t, status } : t));
         } catch (err) {
             console.error('Failed to update status', err);
             alert('Durum güncellenemedi.');

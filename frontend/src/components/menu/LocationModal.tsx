@@ -51,14 +51,16 @@ export function LocationModal({
                         Konumumu Doğrula
                     </Button>
 
-                    <button
-                        type="button"
-                        onClick={onStartWithoutLocation}
-                        disabled={sessionStarting}
-                        className="w-full text-sm text-gray-500 underline disabled:opacity-50"
-                    >
-                        Konum vermeden devam et (garson onayı ile)
-                    </button>
+                    {process.env.NODE_ENV !== 'production' && (
+                        <button
+                            type="button"
+                            onClick={onStartWithoutLocation}
+                            disabled={sessionStarting}
+                            className="w-full text-sm text-gray-500 underline disabled:opacity-50"
+                        >
+                            [Geliştirme] Konum vermeden devam et
+                        </button>
+                    )}
                 </div>
             </div>
         </Modal>
