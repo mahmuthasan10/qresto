@@ -16,7 +16,7 @@ npm-debug.log*
 *.sqlite
 
 # Prisma
-prisma/migrations/
+
 
 # Build
 dist/
